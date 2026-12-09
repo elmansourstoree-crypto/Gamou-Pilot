@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -40,6 +40,7 @@ import {
   YAxis,
 } from "recharts";
 import "./gamou-dashboard.css";
+import "./gamou-redesign.css";
 
 type Section = "overview" | "program" | "teams" | "tasks" | "participants" | "logistics" | "budget";
 type TaskStatus = "Terminé" | "En cours" | "À faire" | "Bloqué";
@@ -178,6 +179,52 @@ export default function Home() {
   const [taskPriority, setTaskPriority] = useState<Task["priority"]>("Moyenne");
   const [participantName, setParticipantName] = useState("");
   const [participantCategory, setParticipantCategory] = useState("Bénévole");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  function openModal(next: "task" | "participant") {
+    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setModal(next);
+  }
+
+  function closeModal() {
+    setModal(null);
+    requestAnimationFrame(() => returnFocusRef.current?.focus());
+  }
+
+  useEffect(() => {
+    function handleKeyboard(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+      if (event.key === "Escape") {
+        if (modal) closeModal();
+        else if (noticeOpen) setNoticeOpen(false);
+        else if (mobileOpen) setMobileOpen(false);
+      }
+      if (event.key === "Tab" && modal) {
+        const dialog = document.querySelector<HTMLElement>(".form-modal");
+        const focusable = dialog?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    }
+    window.addEventListener("keydown", handleKeyboard);
+    return () => window.removeEventListener("keydown", handleKeyboard);
+  }, [modal, noticeOpen, mobileOpen]);
+
+  useEffect(() => {
+    if (!modal) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [modal]);
 
   const today = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
   const sectionTitle = navGroups.flatMap((group) => group.items).find((item) => item.id === active)?.label ?? "Vue d’ensemble";
@@ -206,7 +253,7 @@ export default function Home() {
     const newTask: Task = { id: Date.now(), title: taskTitle.trim(), team: taskTeam, due: dueLabel, priority: taskPriority, status: "À faire" };
     setTasks((current) => [newTask, ...current]);
     setTaskTitle("");
-    setModal(null);
+    closeModal();
   }
 
   function createParticipant(event: FormEvent<HTMLFormElement>) {
@@ -216,7 +263,7 @@ export default function Home() {
     const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
     setParticipants((current) => [{ id: Date.now(), name, initials, category: participantCategory, group: "À affecter", registered: new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", year: "numeric" }).format(new Date()), checkedIn: false }, ...current]);
     setParticipantName("");
-    setModal(null);
+    closeModal();
   }
 
   function toggleAttendance(id: number) {
@@ -244,10 +291,10 @@ export default function Home() {
 
   function renderContent() {
     if (active === "overview") return <Overview tasks={tasks} filteredTasks={filteredTasks} participants={participants} taskCompletion={taskCompletion} activeTaskCount={activeTaskCount} checkedIn={checkedIn} onOpenTasks={() => changeSection("tasks")} onAdvanceTask={advanceTask} />;
-    if (active === "tasks") return <TasksPage tasks={filteredTasks} filter={taskFilter} setFilter={setTaskFilter} search={search} onAdvance={advanceTask} onAdd={() => setModal("task")} />;
+    if (active === "tasks") return <TasksPage tasks={filteredTasks} filter={taskFilter} setFilter={setTaskFilter} search={search} onAdvance={advanceTask} onAdd={() => openModal("task")} />;
     if (active === "teams") return <TeamsPage />;
     if (active === "program") return <ProgramPage />;
-    if (active === "participants") return <ParticipantsPage participants={filteredParticipants} checkedIn={checkedIn} search={search} onAdd={() => setModal("participant")} onToggle={toggleAttendance} />;
+    if (active === "participants") return <ParticipantsPage participants={filteredParticipants} checkedIn={checkedIn} search={search} onAdd={() => openModal("participant")} onToggle={toggleAttendance} />;
     if (active === "logistics") return <LogisticsPage />;
     return <BudgetPage />;
   }
@@ -257,10 +304,10 @@ export default function Home() {
       <aside className={`sidebar ${mobileOpen ? "mobile-open" : ""}`}>
         <div className="sidebar-top"><BrandMark /><button className="mobile-close icon-button" onClick={() => setMobileOpen(false)} aria-label="Fermer le menu"><X size={18} /></button></div>
         <div className="event-switch"><div className="event-avatar">T</div><div className="event-copy"><span>ÉDITION ACTIVE</span><strong>Gamou de Tivaouane</strong><small>Données de démonstration</small></div><ChevronDown size={15} /></div>
-        <nav className="side-nav" aria-label="Navigation principale">
+        <nav id="primary-navigation" className="side-nav" aria-label="Navigation principale">
           {navGroups.map((group) => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map((item) => {
             const Icon = item.icon;
-            return <button key={item.id} className={`nav-link ${active === item.id ? "active" : ""}`} onClick={() => changeSection(item.id)}><Icon size={18} strokeWidth={1.8} /><span>{item.label}</span>{item.id === "tasks" && <span className="nav-count">{activeTaskCount}</span>}</button>;
+            return <button key={item.id} className={`nav-link ${active === item.id ? "active" : ""}`} aria-current={active === item.id ? "page" : undefined} onClick={() => changeSection(item.id)}><Icon size={18} strokeWidth={1.8} /><span>{item.label}</span>{item.id === "tasks" && <span className="nav-count">{activeTaskCount}</span>}</button>;
           })}</div>)}
         </nav>
         <div className="sidebar-bottom"><div className="local-note"><span className="local-dot" /><div><strong>Mode démonstration</strong><small>Modifications enregistrées sur cet appareil</small></div></div><div className="sidebar-user"><div className="user-avatar">AM</div><div><strong>Aïssatou Mbaye</strong><small>Coordination générale</small></div><Ellipsis size={19} /></div></div>
@@ -269,20 +316,20 @@ export default function Home() {
 
       <main className="main-area">
         <header className="topbar">
-          <button className="mobile-menu icon-button" onClick={() => setMobileOpen(true)} aria-label="Ouvrir le menu"><Menu size={20} /></button>
+          <button className="mobile-menu icon-button" onClick={() => setMobileOpen(true)} aria-label="Ouvrir le menu" aria-expanded={mobileOpen} aria-controls="primary-navigation"><Menu size={20} /></button>
           <div className="breadcrumb"><span>Gamou de Tivaouane</span><span className="crumb-sep">/</span><strong>{sectionTitle}</strong></div>
-          <div className="topbar-actions"><label className="global-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher…" aria-label="Rechercher dans le module" /><kbd>⌘ K</kbd></label><button className={`icon-button notification-button ${noticeOpen ? "selected" : ""}`} aria-label="Notifications" onClick={() => setNoticeOpen((open) => !open)}><Bell size={18} /><i /></button><div className="topbar-divider" /><button className="top-user" aria-label="Profil de l’organisatrice"><span className="user-avatar small">AM</span><ChevronDown size={15} /></button></div>
+          <div className="topbar-actions"><label className="global-search"><Search size={17} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher…" aria-label="Rechercher dans le module" /><kbd>⌘ K</kbd></label><button className={`icon-button notification-button ${noticeOpen ? "selected" : ""}`} aria-label="Notifications" onClick={() => setNoticeOpen((open) => !open)}><Bell size={18} /><i /></button><div className="topbar-divider" /><button className="top-user" aria-label="Profil de l’organisatrice"><span className="user-avatar small">AM</span><ChevronDown size={15} /></button></div>
           {noticeOpen && <div className="notification-popover"><div className="popover-head"><strong>À surveiller</strong><span>2 alertes</span></div><div className="notice-row"><span className="notice-icon warning"><Clock3 size={16} /></span><div><strong>Point d’eau à confirmer</strong><small>Logistique · échéance demain</small></div></div><div className="notice-row"><span className="notice-icon blue"><Users size={16} /></span><div><strong>Brief bénévoles à planifier</strong><small>Coordination · 12 déc.</small></div></div></div>}
         </header>
 
         <div className="page-content">
-          <div className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" />ESPACE DE COORDINATION</div><h1>{active === "overview" ? "Vue d’ensemble" : sectionTitle}</h1><p className="page-intro">{active === "overview" ? "Le point clair sur vos préparatifs, vos équipes et les prochaines étapes." : pageDescription(active)}</p></div><div className="title-actions"><div className="date-chip"><CalendarDays size={15} /><span>{today}</span></div><button className="button button-outline export-button" onClick={exportSummary}><Download size={16} /><span>Exporter</span></button><button className="button button-primary" onClick={() => setModal(active === "participants" ? "participant" : "task")}><Plus size={17} /><span>{active === "participants" ? "Ajouter une personne" : "Nouvelle tâche"}</span></button></div></div>
+          <div className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" />ESPACE DE COORDINATION</div><h1>{active === "overview" ? "Vue d’ensemble" : sectionTitle}</h1><p className="page-intro">{active === "overview" ? "Le point clair sur vos préparatifs, vos équipes et les prochaines étapes." : pageDescription(active)}</p></div><div className="title-actions"><div className="date-chip"><CalendarDays size={15} /><span>{today}</span></div><button className="button button-outline export-button" onClick={exportSummary}><Download size={16} /><span>Exporter</span></button><button className="button button-primary" onClick={() => openModal(active === "participants" ? "participant" : "task")}><Plus size={17} /><span>{active === "participants" ? "Ajouter une personne" : "Nouvelle tâche"}</span></button></div></div>
           {active === "overview" && <div className="edition-banner"><div className="banner-icon"><Sparkles size={21} /></div><div className="banner-copy"><strong>Chaque détail compte. L’essentiel est au même endroit.</strong><span>La date de l’édition est à confirmer · Les chiffres affichés sont des données fictives de démonstration.</span></div><div className="banner-status"><span className="status-dot" />PRÉPARATIFS EN COURS</div></div>}
           {renderContent()}
           <footer className="page-footer"><span>Gamou Pilot <i>·</i> un espace pour mieux s’organiser, ensemble.</span><span><span className="footer-dot" />Données locales de démonstration</span></footer>
         </div>
       </main>
-      {modal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null); }}><section className="form-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-top"><div><span className="eyebrow"><span className="eyebrow-line" />MODE DÉMONSTRATION</span><h2 id="modal-title">{modal === "task" ? "Ajouter une tâche" : "Ajouter une personne"}</h2></div><button className="icon-button" onClick={() => setModal(null)} aria-label="Fermer"><X size={18} /></button></div>{modal === "task" ? <form onSubmit={createTask}><label className="form-field"><span>Intitulé de la tâche</span><input autoFocus required maxLength={90} value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Ex. Confirmer la réservation des tentes" /></label><div className="form-grid"><label className="form-field"><span>Équipe responsable</span><select value={taskTeam} onChange={(event) => setTaskTeam(event.target.value)}>{teams.map((team) => <option key={team.name}>{team.name}</option>)}</select></label><label className="form-field"><span>Échéance</span><input type="date" value={taskDue} onChange={(event) => setTaskDue(event.target.value)} /></label></div><label className="form-field"><span>Priorité</span><select value={taskPriority} onChange={(event) => setTaskPriority(event.target.value as Task["priority"])}><option>Haute</option><option>Moyenne</option><option>Basse</option></select></label><p className="modal-note">La tâche sera enregistrée localement dans ce navigateur.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setModal(null)}>Annuler</button><button type="submit" className="button button-primary"><Plus size={16} />Créer la tâche</button></div></form> : <form onSubmit={createParticipant}><label className="form-field"><span>Nom complet</span><input autoFocus required maxLength={70} value={participantName} onChange={(event) => setParticipantName(event.target.value)} placeholder="Ex. Aminata Ndiaye" /></label><label className="form-field"><span>Catégorie</span><select value={participantCategory} onChange={(event) => setParticipantCategory(event.target.value)}><option>Bénévole</option><option>Participant</option><option>Invité</option><option>Responsable</option></select></label><p className="modal-note">Cette inscription est une donnée de démonstration, enregistrée sur cet appareil.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setModal(null)}>Annuler</button><button type="submit" className="button button-primary"><Plus size={16} />Ajouter la personne</button></div></form>}</section></div>}
+      {modal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal(); }}><section className="form-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1}><div className="modal-top"><div><span className="eyebrow"><span className="eyebrow-line" />MODE DÉMONSTRATION</span><h2 id="modal-title">{modal === "task" ? "Ajouter une tâche" : "Ajouter une personne"}</h2></div><button className="icon-button" onClick={closeModal} aria-label="Fermer"><X size={18} /></button></div>{modal === "task" ? <form onSubmit={createTask}><label className="form-field"><span>Intitulé de la tâche</span><input autoFocus required maxLength={90} value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Ex. Confirmer la réservation des tentes" /></label><div className="form-grid"><label className="form-field"><span>Équipe responsable</span><select value={taskTeam} onChange={(event) => setTaskTeam(event.target.value)}>{teams.map((team) => <option key={team.name}>{team.name}</option>)}</select></label><label className="form-field"><span>Échéance</span><input type="date" value={taskDue} onChange={(event) => setTaskDue(event.target.value)} /></label></div><label className="form-field"><span>Priorité</span><select value={taskPriority} onChange={(event) => setTaskPriority(event.target.value as Task["priority"])}><option>Haute</option><option>Moyenne</option><option>Basse</option></select></label><p className="modal-note">La tâche sera enregistrée localement dans ce navigateur.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={closeModal}>Annuler</button><button type="submit" className="button button-primary"><Plus size={16} />Créer la tâche</button></div></form> : <form onSubmit={createParticipant}><label className="form-field"><span>Nom complet</span><input autoFocus required maxLength={70} value={participantName} onChange={(event) => setParticipantName(event.target.value)} placeholder="Ex. Aminata Ndiaye" /></label><label className="form-field"><span>Catégorie</span><select value={participantCategory} onChange={(event) => setParticipantCategory(event.target.value)}><option>Bénévole</option><option>Participant</option><option>Invité</option><option>Responsable</option></select></label><p className="modal-note">Cette inscription est une donnée de démonstration, enregistrée sur cet appareil.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={closeModal}>Annuler</button><button type="submit" className="button button-primary"><Plus size={16} />Ajouter la personne</button></div></form>}</section></div>}
     </div>
   );
 }
