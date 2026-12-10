@@ -34,6 +34,12 @@
 - [ ] Relier les alertes aux informations opérationnelles concernées lorsque cela est possible dans la démonstration.
 
 ## Navigation responsive entre les modules avec données et interactions de démonstration
-- [ ] Fournir une navigation responsive entre vue d’ensemble, équipes, programme, logistique, participants, budget et tâches.
-- [ ] Alimenter les vues avec des données d’exemple cohérentes et permettre des interactions de démonstration utiles (recherche, filtres, changement de statut et ajout de tâche).
-- [ ] Conserver les modifications de démonstration dans le navigateur et signaler qu’elles sont locales à cet appareil, sans prétendre à une synchronisation entre utilisateurs.
+- [x] Fournir une navigation responsive entre vue d’ensemble, équipes, programme, logistique, participants, budget et tâches.
+- [x] Alimenter les vues avec des données d’exemple cohérentes et permettre des interactions de démonstration utiles (recherche, filtres, changement de statut et ajout de tâche).
+- [x] Conserver les modifications de démonstration dans le navigateur et signaler qu’elles sont locales à cet appareil, sans prétendre à une synchronisation entre utilisateurs.
+
+## Première passe — interface, mobile et accessibilité
+- [x] Préserver le zoom du navigateur et ajouter la prise en charge des zones de sécurité des écrans mobiles.
+- [x] Renforcer les zones tactiles sur mobile, les indicateurs de focus clavier et le mode de mouvement réduit.
+- [x] Ajouter le raccourci de recherche Ctrl/⌘ K, la fermeture des panneaux avec Échap et un focus piégé/restauré dans les fenêtres modales.
+- [x] Empêcher le défilement de l’arrière-plan lorsqu’une fenêtre modale est ouverte.

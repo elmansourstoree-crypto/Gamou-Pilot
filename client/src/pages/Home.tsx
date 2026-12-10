@@ -39,13 +39,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { supabase, type GamouEvent } from "@/lib/supabase";
 import "./gamou-dashboard.css";
 import "./gamou-redesign.css";
 
 type Section = "overview" | "program" | "teams" | "tasks" | "participants" | "logistics" | "budget";
 type TaskStatus = "Terminé" | "En cours" | "À faire" | "Bloqué";
 type Task = { id: number; title: string; team: string; due: string; priority: "Haute" | "Moyenne" | "Basse"; status: TaskStatus };
-type Participant = { id: number; name: string; initials: string; category: string; group: string; registered: string; checkedIn: boolean };
 type NavItem = { id: Section; label: string; icon: typeof LayoutDashboard };
 
 const navGroups: { label: string; items: NavItem[] }[] = [
@@ -56,7 +56,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     { id: "tasks", label: "Tâches", icon: ClipboardList },
   ] },
   { label: "OPÉRATIONS", items: [
-    { id: "participants", label: "Participants", icon: HandHeart },
+    { id: "participants", label: "Accueil & comptage", icon: HandHeart },
     { id: "logistics", label: "Logistique", icon: Truck },
   ] },
   { label: "FINANCES", items: [
@@ -64,23 +64,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   ] },
 ];
 
-const initialTasks: Task[] = [
-  { id: 1, title: "Valider le plan de circulation", team: "Accueil & sécurité", due: "10 déc.", priority: "Haute", status: "En cours" },
-  { id: 2, title: "Confirmer les besoins en sonorisation", team: "Technique", due: "11 déc.", priority: "Haute", status: "À faire" },
-  { id: 3, title: "Finaliser le planning des bénévoles", team: "Coordination", due: "12 déc.", priority: "Moyenne", status: "En cours" },
-  { id: 4, title: "Recenser le matériel disponible", team: "Logistique", due: "08 déc.", priority: "Basse", status: "Terminé" },
-  { id: 5, title: "Valider les points d’eau", team: "Accueil & services", due: "09 déc.", priority: "Haute", status: "Bloqué" },
-  { id: 6, title: "Préparer le brief des responsables", team: "Coordination", due: "14 déc.", priority: "Moyenne", status: "À faire" },
-];
-
-const initialParticipants: Participant[] = [
-  { id: 1, name: "Aminata Ndiaye", initials: "AN", category: "Bénévole", group: "Accueil", registered: "02 déc. 2026", checkedIn: true },
-  { id: 2, name: "Mamadou Fall", initials: "MF", category: "Invité", group: "Organisation", registered: "01 déc. 2026", checkedIn: false },
-  { id: 3, name: "Fatou Diop", initials: "FD", category: "Bénévole", group: "Logistique", registered: "30 nov. 2026", checkedIn: true },
-  { id: 4, name: "Ibrahima Sarr", initials: "IS", category: "Participant", group: "Délégation", registered: "28 nov. 2026", checkedIn: false },
-  { id: 5, name: "Mariama Ba", initials: "MB", category: "Bénévole", group: "Restauration", registered: "27 nov. 2026", checkedIn: false },
-  { id: 6, name: "Cheikh Sy", initials: "CS", category: "Invité", group: "Organisation", registered: "25 nov. 2026", checkedIn: false },
-];
+const initialTasks: Task[] = [];
 
 const teams = [
   { name: "Coordination générale", lead: "Aïssatou Mbaye", members: 8, color: "mint", initials: "CG", progress: 82, next: "Brief des responsables · 14 déc." },
@@ -164,27 +148,28 @@ function EmptySearch({ label }: { label: string }) {
   return <div className="empty-state"><Search size={20} /><p>Aucun résultat pour « {label} »</p><span>Essayez un autre terme de recherche.</span></div>;
 }
 
-export default function Home() {
+export default function Home({ event, userEmail, onSignOut }: { event: GamouEvent; userEmail: string; onSignOut: () => Promise<unknown> }) {
   const [active, setActive] = useState<Section>("overview");
-  const [tasks, setTasks] = useLocalState<Task[]>("gamou-pilot-tasks-v1", initialTasks);
-  const [participants, setParticipants] = useLocalState<Participant[]>("gamou-pilot-participants-v1", initialParticipants);
+  const [tasks, setTasks] = useLocalState<Task[]>("gamou-pilot-tasks-v2", initialTasks);
+  const [guestCount, setGuestCount] = useState(0);
+  const [guestCountLoading, setGuestCountLoading] = useState(true);
+  const [counterBusy, setCounterBusy] = useState(false);
+  const [counterError, setCounterError] = useState("");
   const [search, setSearch] = useState("");
   const [taskFilter, setTaskFilter] = useState("Toutes");
-  const [modal, setModal] = useState<"task" | "participant" | null>(null);
+  const [modal, setModal] = useState<"task" | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskTeam, setTaskTeam] = useState("Coordination générale");
   const [taskDue, setTaskDue] = useState("2026-12-15");
   const [taskPriority, setTaskPriority] = useState<Task["priority"]>("Moyenne");
-  const [participantName, setParticipantName] = useState("");
-  const [participantCategory, setParticipantCategory] = useState("Bénévole");
   const searchInputRef = useRef<HTMLInputElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
-  function openModal(next: "task" | "participant") {
+  function openModal() {
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setModal(next);
+    setModal("task");
   }
 
   function closeModal() {
@@ -227,6 +212,10 @@ export default function Home() {
   }, [modal]);
 
   const today = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+  const eventDay = new Date(`${event.event_date}T12:00:00`);
+  const todayStart = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+  const daysUntilEvent = Math.max(0, Math.ceil((eventDay.getTime() - todayStart.getTime()) / 86_400_000));
+  const countdownLabel = daysUntilEvent === 0 ? "C’est aujourd’hui" : `J−${daysUntilEvent}`;
   const sectionTitle = navGroups.flatMap((group) => group.items).find((item) => item.id === active)?.label ?? "Vue d’ensemble";
   const searchValue = search.trim().toLocaleLowerCase("fr");
   const filteredTasks = useMemo(() => tasks.filter((task) => {
@@ -234,10 +223,9 @@ export default function Home() {
     const matchesStatus = taskFilter === "Toutes" || task.status === taskFilter;
     return matchesText && matchesStatus;
   }), [tasks, searchValue, taskFilter]);
-  const filteredParticipants = useMemo(() => participants.filter((person) => !searchValue || `${person.name} ${person.group} ${person.category}`.toLocaleLowerCase("fr").includes(searchValue)), [participants, searchValue]);
   const completedTasks = tasks.filter((task) => task.status === "Terminé").length;
   const taskCompletion = Math.round((completedTasks / Math.max(tasks.length, 1)) * 100);
-  const checkedIn = participants.filter((person) => person.checkedIn).length;
+  const checkedIn = guestCount;
   const activeTaskCount = tasks.filter((task) => task.status !== "Terminé").length;
 
   function changeSection(section: Section) {
@@ -256,18 +244,19 @@ export default function Home() {
     closeModal();
   }
 
-  function createParticipant(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!participantName.trim()) return;
-    const name = participantName.trim();
-    const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
-    setParticipants((current) => [{ id: Date.now(), name, initials, category: participantCategory, group: "À affecter", registered: new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", year: "numeric" }).format(new Date()), checkedIn: false }, ...current]);
-    setParticipantName("");
-    closeModal();
-  }
-
-  function toggleAttendance(id: number) {
-    setParticipants((current) => current.map((person) => person.id === id ? { ...person, checkedIn: !person.checkedIn } : person));
+  async function adjustGuestCount(delta: -1 | 1) {
+    if (!supabase || counterBusy) return;
+    setCounterBusy(true);
+    setCounterError("");
+    try {
+      const { data, error } = await supabase.rpc("adjust_guest_count", { p_event_id: event.id, p_delta: delta });
+      if (error) setCounterError(error.message);
+      else setGuestCount(Number(data ?? 0));
+    } catch (cause) {
+      setCounterError(cause instanceof Error ? cause.message : "Impossible de mettre à jour le compteur.");
+    } finally {
+      setCounterBusy(false);
+    }
   }
 
   function advanceTask(task: Task) {
@@ -277,9 +266,8 @@ export default function Home() {
   }
 
   function exportSummary() {
-    const rows = [["Type", "Élément", "Équipe / catégorie", "Échéance / inscription", "Priorité / statut"],
-      ...tasks.map((task) => ["Tâche", task.title, task.team, task.due, `${task.priority} · ${task.status}`]),
-      ...participants.map((person) => ["Participant", person.name, `${person.category} · ${person.group}`, person.registered, person.checkedIn ? "Présence confirmée" : "À accueillir"])];
+    const rows = [["Type", "Élément", "Équipe", "Échéance", "Priorité / statut"],
+      ...tasks.map((task) => ["Tâche (locale)", task.title, task.team, task.due, `${task.priority} · ${task.status}`])];
     const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(";")).join("\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
@@ -290,46 +278,80 @@ export default function Home() {
   }
 
   function renderContent() {
-    if (active === "overview") return <Overview tasks={tasks} filteredTasks={filteredTasks} participants={participants} taskCompletion={taskCompletion} activeTaskCount={activeTaskCount} checkedIn={checkedIn} onOpenTasks={() => changeSection("tasks")} onAdvanceTask={advanceTask} />;
-    if (active === "tasks") return <TasksPage tasks={filteredTasks} filter={taskFilter} setFilter={setTaskFilter} search={search} onAdvance={advanceTask} onAdd={() => openModal("task")} />;
+    if (active === "overview") return <Overview tasks={tasks} filteredTasks={filteredTasks} taskCompletion={taskCompletion} activeTaskCount={activeTaskCount} checkedIn={checkedIn} countdownLabel={countdownLabel} onOpenTasks={() => changeSection("tasks")} onOpenBudget={() => changeSection("budget")} onOpenProgram={() => changeSection("program")} onAdvanceTask={advanceTask} />;
+    if (active === "tasks") return <TasksPage tasks={filteredTasks} filter={taskFilter} setFilter={setTaskFilter} search={search} onAdvance={advanceTask} onAdd={openModal} />;
     if (active === "teams") return <TeamsPage />;
     if (active === "program") return <ProgramPage />;
-    if (active === "participants") return <ParticipantsPage participants={filteredParticipants} checkedIn={checkedIn} search={search} onAdd={() => openModal("participant")} onToggle={toggleAttendance} />;
+    if (active === "participants") return <ParticipantsPage event={event} count={guestCount} loading={guestCountLoading} busy={counterBusy} error={counterError} onAdjust={adjustGuestCount} />;
     if (active === "logistics") return <LogisticsPage />;
     return <BudgetPage />;
   }
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    let active = true;
+    const refreshCount = async () => {
+      const { data, error } = await client.from("guest_counts").select("arrived_count").eq("event_id", event.id).maybeSingle();
+      if (!active) return;
+      if (error) setCounterError(error.message);
+      else {
+        setCounterError("");
+        setGuestCount(Number(data?.arrived_count ?? 0));
+      }
+      setGuestCountLoading(false);
+    };
+    void refreshCount();
+    const intervalId = window.setInterval(() => void refreshCount(), 8000);
+    const onFocus = () => void refreshCount();
+    window.addEventListener("focus", onFocus);
+    return () => { active = false; window.clearInterval(intervalId); window.removeEventListener("focus", onFocus); };
+  }, [event.id]);
 
   return (
     <div className="gp-shell">
       <aside className={`sidebar ${mobileOpen ? "mobile-open" : ""}`}>
         <div className="sidebar-top"><BrandMark /><button className="mobile-close icon-button" onClick={() => setMobileOpen(false)} aria-label="Fermer le menu"><X size={18} /></button></div>
-        <div className="event-switch"><div className="event-avatar">T</div><div className="event-copy"><span>ÉDITION ACTIVE</span><strong>Gamou de Tivaouane</strong><small>Données de démonstration</small></div><ChevronDown size={15} /></div>
+        <div className="event-switch"><div className="event-avatar">K</div><div className="event-copy"><span>ÉDITION ACTIVE</span><strong>{event.name}</strong><small>{event.location}</small></div><ChevronDown size={15} /></div>
         <nav id="primary-navigation" className="side-nav" aria-label="Navigation principale">
           {navGroups.map((group) => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map((item) => {
             const Icon = item.icon;
             return <button key={item.id} className={`nav-link ${active === item.id ? "active" : ""}`} aria-current={active === item.id ? "page" : undefined} onClick={() => changeSection(item.id)}><Icon size={18} strokeWidth={1.8} /><span>{item.label}</span>{item.id === "tasks" && <span className="nav-count">{activeTaskCount}</span>}</button>;
           })}</div>)}
         </nav>
-        <div className="sidebar-bottom"><div className="local-note"><span className="local-dot" /><div><strong>Mode démonstration</strong><small>Modifications enregistrées sur cet appareil</small></div></div><div className="sidebar-user"><div className="user-avatar">AM</div><div><strong>Aïssatou Mbaye</strong><small>Coordination générale</small></div><Ellipsis size={19} /></div></div>
+        <div className="sidebar-bottom"><div className="local-note"><span className="local-dot" /><div><strong>Compteur connecté</strong><small>Autres modules encore en démonstration</small></div></div><div className="sidebar-user"><div className="user-avatar">AM</div><div><strong>{userEmail || "Membre connecté"}</strong><small>{event.role === "owner" ? "Propriétaire de l’événement" : event.role}</small></div><Ellipsis size={19} /></div></div>
       </aside>
       {mobileOpen && <button className="mobile-scrim" aria-label="Fermer la navigation" onClick={() => setMobileOpen(false)} />}
 
       <main className="main-area">
         <header className="topbar">
           <button className="mobile-menu icon-button" onClick={() => setMobileOpen(true)} aria-label="Ouvrir le menu" aria-expanded={mobileOpen} aria-controls="primary-navigation"><Menu size={20} /></button>
-          <div className="breadcrumb"><span>Gamou de Tivaouane</span><span className="crumb-sep">/</span><strong>{sectionTitle}</strong></div>
-          <div className="topbar-actions"><label className="global-search"><Search size={17} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher…" aria-label="Rechercher dans le module" /><kbd>⌘ K</kbd></label><button className={`icon-button notification-button ${noticeOpen ? "selected" : ""}`} aria-label="Notifications" onClick={() => setNoticeOpen((open) => !open)}><Bell size={18} /><i /></button><div className="topbar-divider" /><button className="top-user" aria-label="Profil de l’organisatrice"><span className="user-avatar small">AM</span><ChevronDown size={15} /></button></div>
+          <div className="breadcrumb"><span>{event.name}</span><span className="crumb-sep">/</span><strong>{sectionTitle}</strong></div>
+          <div className="topbar-actions"><label className="global-search"><Search size={17} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher…" aria-label="Rechercher dans le module" /><kbd>⌘ K</kbd></label><button className={`icon-button notification-button ${noticeOpen ? "selected" : ""}`} aria-label="Notifications" onClick={() => setNoticeOpen((open) => !open)}><Bell size={18} /><i /></button><div className="topbar-divider" /><button className="top-user" aria-label="Se déconnecter" onClick={() => void onSignOut()} title="Se déconnecter"><span className="user-avatar small">{userEmail.slice(0, 1).toUpperCase() || "G"}</span><ChevronDown size={15} /></button></div>
           {noticeOpen && <div className="notification-popover"><div className="popover-head"><strong>À surveiller</strong><span>2 alertes</span></div><div className="notice-row"><span className="notice-icon warning"><Clock3 size={16} /></span><div><strong>Point d’eau à confirmer</strong><small>Logistique · échéance demain</small></div></div><div className="notice-row"><span className="notice-icon blue"><Users size={16} /></span><div><strong>Brief bénévoles à planifier</strong><small>Coordination · 12 déc.</small></div></div></div>}
         </header>
 
         <div className="page-content">
-          <div className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" />ESPACE DE COORDINATION</div><h1>{active === "overview" ? "Vue d’ensemble" : sectionTitle}</h1><p className="page-intro">{active === "overview" ? "Le point clair sur vos préparatifs, vos équipes et les prochaines étapes." : pageDescription(active)}</p></div><div className="title-actions"><div className="date-chip"><CalendarDays size={15} /><span>{today}</span></div><button className="button button-outline export-button" onClick={exportSummary}><Download size={16} /><span>Exporter</span></button><button className="button button-primary" onClick={() => openModal(active === "participants" ? "participant" : "task")}><Plus size={17} /><span>{active === "participants" ? "Ajouter une personne" : "Nouvelle tâche"}</span></button></div></div>
-          {active === "overview" && <div className="edition-banner"><div className="banner-icon"><Sparkles size={21} /></div><div className="banner-copy"><strong>Chaque détail compte. L’essentiel est au même endroit.</strong><span>La date de l’édition est à confirmer · Les chiffres affichés sont des données fictives de démonstration.</span></div><div className="banner-status"><span className="status-dot" />PRÉPARATIFS EN COURS</div></div>}
+          <div className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" />ESPACE DE COORDINATION</div><h1>{active === "overview" ? "Vue d’ensemble" : sectionTitle}</h1><p className="page-intro">{active === "overview" ? "Le point clair sur vos préparatifs, vos équipes et les prochaines étapes." : pageDescription(active)}</p></div><div className="title-actions"><div className="date-chip"><CalendarDays size={15} /><span>{today}</span></div><button className="button button-outline export-button" onClick={exportSummary}><Download size={16} /><span>Exporter</span></button><button className="button button-primary" onClick={() => active === "participants" ? void adjustGuestCount(1) : openModal()}><Plus size={17} /><span>{active === "participants" ? "Compter une arrivée" : "Nouvelle tâche"}</span></button></div></div>
+          <div className="note-strip" role="status"><Sparkles size={17} /><span><strong>Connexion active :</strong> le compteur d’arrivées est partagé. Les tâches, équipes, programme, logistique et budget affichés restent des exemples/localisés dans ce navigateur ; ne les utilise pas encore comme suivi officiel.</span></div>
+          {active === "overview" && <section className="event-hero" aria-label="Présentation de l’événement">
+            <div className="event-hero-copy">
+              <span className="hero-kicker"><i /> GAMOU · {event.location.toLocaleUpperCase("fr-FR")}</span>
+              <h2>Une nuit de foi.<br /><em>Une organisation</em> qui rassemble.</h2>
+              <p>Le comité et les équipes terrain, réunis autour de l’essentiel.</p>
+              <div className="hero-event-meta"><span className="hero-countdown">{countdownLabel}</span><span className="hero-date"><strong>{new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(eventDay)}</strong><small>Jusqu’à l’aube</small></span><span className="hero-capacity"><Users size={15} /><span>Moins de 1 000 invités<br /><small>estimation du comité</small></span></span></div>
+            </div>
+            <div className="hero-visual" aria-label="Illustration abstraite du site de l’événement">
+              <div className="hero-glow" /><div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
+              <div className="hero-platform"><div className="platform-grid" /><div className="hero-pavilion"><i /><b /><span /></div><div className="hero-path" /><span className="hero-node node-a"><i />ACCUEIL</span><span className="hero-node node-b"><i />ESPLANADE</span><span className="hero-node node-c"><i />ÉQUIPES</span></div>
+              <div className="hero-visual-caption"><span>PLAN DU SITE</span><strong>À renseigner par le comité</strong></div>
+            </div>
+          </section>}
           {renderContent()}
           <footer className="page-footer"><span>Gamou Pilot <i>·</i> un espace pour mieux s’organiser, ensemble.</span><span><span className="footer-dot" />Données locales de démonstration</span></footer>
         </div>
       </main>
-      {modal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal(); }}><section className="form-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1}><div className="modal-top"><div><span className="eyebrow"><span className="eyebrow-line" />MODE DÉMONSTRATION</span><h2 id="modal-title">{modal === "task" ? "Ajouter une tâche" : "Ajouter une personne"}</h2></div><button className="icon-button" onClick={closeModal} aria-label="Fermer"><X size={18} /></button></div>{modal === "task" ? <form onSubmit={createTask}><label className="form-field"><span>Intitulé de la tâche</span><input autoFocus required maxLength={90} value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Ex. Confirmer la réservation des tentes" /></label><div className="form-grid"><label className="form-field"><span>Équipe responsable</span><select value={taskTeam} onChange={(event) => setTaskTeam(event.target.value)}>{teams.map((team) => <option key={team.name}>{team.name}</option>)}</select></label><label className="form-field"><span>Échéance</span><input type="date" value={taskDue} onChange={(event) => setTaskDue(event.target.value)} /></label></div><label className="form-field"><span>Priorité</span><select value={taskPriority} onChange={(event) => setTaskPriority(event.target.value as Task["priority"])}><option>Haute</option><option>Moyenne</option><option>Basse</option></select></label><p className="modal-note">La tâche sera enregistrée localement dans ce navigateur.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={closeModal}>Annuler</button><button type="submit" className="button button-primary"><Plus size={16} />Créer la tâche</button></div></form> : <form onSubmit={createParticipant}><label className="form-field"><span>Nom complet</span><input autoFocus required maxLength={70} value={participantName} onChange={(event) => setParticipantName(event.target.value)} placeholder="Ex. Aminata Ndiaye" /></label><label className="form-field"><span>Catégorie</span><select value={participantCategory} onChange={(event) => setParticipantCategory(event.target.value)}><option>Bénévole</option><option>Participant</option><option>Invité</option><option>Responsable</option></select></label><p className="modal-note">Cette inscription est une donnée de démonstration, enregistrée sur cet appareil.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={closeModal}>Annuler</button><button type="submit" className="button button-primary"><Plus size={16} />Ajouter la personne</button></div></form>}</section></div>}
+      {modal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal(); }}><section className="form-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1}><div className="modal-top"><div><span className="eyebrow"><span className="eyebrow-line" />MODE DÉMONSTRATION</span><h2 id="modal-title">Ajouter une tâche</h2></div><button className="icon-button" onClick={closeModal} aria-label="Fermer"><X size={18} /></button></div><form onSubmit={createTask}><label className="form-field"><span>Intitulé de la tâche</span><input autoFocus required maxLength={90} value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Ex. Confirmer la réservation des tentes" /></label><div className="form-grid"><label className="form-field"><span>Équipe responsable</span><select value={taskTeam} onChange={(event) => setTaskTeam(event.target.value)}>{teams.map((team) => <option key={team.name}>{team.name}</option>)}</select></label><label className="form-field"><span>Échéance</span><input type="date" value={taskDue} onChange={(event) => setTaskDue(event.target.value)} /></label></div><label className="form-field"><span>Priorité</span><select value={taskPriority} onChange={(event) => setTaskPriority(event.target.value as Task["priority"])}><option>Haute</option><option>Moyenne</option><option>Basse</option></select></label><p className="modal-note">Les tâches seront reliées à la base dans une prochaine étape. Ne saisis pas encore de données opérationnelles ici.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={closeModal}>Annuler</button><button type="submit" className="button button-primary"><Plus size={16} />Créer la tâche</button></div></form></section></div>}
     </div>
   );
 }
@@ -340,30 +362,30 @@ function pageDescription(section: Section) {
     program: "Un déroulé partagé pour que chaque temps fort trouve sa place.",
     teams: "Des équipes identifiées, des responsabilités visibles, une coordination fluide.",
     tasks: "Les actions à mener, avec une échéance, un niveau de priorité et un responsable.",
-    participants: "Une vue de démonstration des inscriptions et de l’accueil des participants.",
+    participants: "Un compteur d’arrivées partagé, sans registre nominatif.",
     logistics: "Matériel, espaces et services : gardez les besoins du site en vue.",
     budget: "Suivez l’enveloppe prévisionnelle, les dépenses et les contributions.",
   };
   return descriptions[section];
 }
 
-function Overview({ tasks, filteredTasks, participants, taskCompletion, activeTaskCount, checkedIn, onOpenTasks, onAdvanceTask }: { tasks: Task[]; filteredTasks: Task[]; participants: Participant[]; taskCompletion: number; activeTaskCount: number; checkedIn: number; onOpenTasks: () => void; onAdvanceTask: (task: Task) => void }) {
+function Overview({ tasks, filteredTasks, taskCompletion, activeTaskCount, checkedIn, countdownLabel, onOpenTasks, onOpenBudget, onOpenProgram, onAdvanceTask }: { tasks: Task[]; filteredTasks: Task[]; taskCompletion: number; activeTaskCount: number; checkedIn: number; countdownLabel: string; onOpenTasks: () => void; onOpenBudget: () => void; onOpenProgram: () => void; onAdvanceTask: (task: Task) => void }) {
   const cards = [
-    { label: "Tâches actives", value: String(activeTaskCount).padStart(2, "0"), note: `${tasks.filter((task) => task.status === "Bloqué").length} point à débloquer`, icon: ClipboardCheck, tone: "green", trend: "−2 cette semaine", down: true },
-    { label: "Équipes mobilisées", value: "06", note: "84 bénévoles référencés", icon: Users, tone: "blue", trend: "+8 bénévoles", down: false },
-    { label: "Inscriptions démo", value: "1 248", note: `${checkedIn} présences confirmées`, icon: HandHeart, tone: "gold", trend: "+12 % cette semaine", down: false },
-    { label: "Budget engagé", value: "10,04 M", note: "sur 15 M FCFA prévus", icon: CircleDollarSign, tone: "violet", trend: "67 % de l’enveloppe", down: null },
+    { label: "Avant le rendez-vous", value: countdownLabel, note: "12 décembre · jusqu’à l’aube", icon: CalendarDays, tone: "green", trend: "Date communiquée", down: null },
+    { label: "Invités arrivés", value: checkedIn.toLocaleString("fr-FR"), note: "Comptage agrégé · sans noms", icon: HandHeart, tone: "gold", trend: "Objectif < 1 000", down: null },
+    { label: "Actions du comité", value: String(activeTaskCount).padStart(2, "0"), note: tasks.length ? `${tasks.filter((task) => task.status === "Bloqué").length} à débloquer` : "Aucune tâche saisie", icon: ClipboardCheck, tone: "blue", trend: tasks.length ? "Suivi local de démo" : "À créer", down: null },
+    { label: "Budget", value: "À saisir", note: "Aucun chiffre confirmé", icon: CircleDollarSign, tone: "violet", trend: "Non renseigné", down: null },
   ];
+  const setupItems = ["Équipes & responsables", "Programme de la nuit", "Accueil & accès", "Ressources & budget"];
   return <>
-    <div className="metrics-grid">{cards.map((card) => { const Icon = card.icon; return <article className="metric-card" key={card.label}><div className={`metric-icon ${card.tone}`}><Icon size={18} /></div><div className="metric-label">{card.label}</div><div className="metric-value">{card.value}<span>{card.label === "Budget engagé" ? " FCFA" : ""}</span></div><div className="metric-bottom"><span>{card.note}</span><span className={`metric-trend ${card.down === null ? "subtle" : card.down ? "down" : "up"}`}>{card.down === null ? <CircleDollarSign size={12} /> : card.down ? <ArrowDownRight size={13} /> : <ArrowUpRight size={13} />}{card.trend}</span></div></article>; })}</div>
-    <div className="overview-grid"><Panel title="Avancement des préparatifs" subtitle="Vue consolidée des grands volets" action={<span className="period-tag"><span />ÉDITION ACTIVE</span>} className="progress-panel"><div className="overall-progress"><div className="progress-number">68<span>%</span></div><div><strong>Une belle dynamique collective</strong><p>Les préparatifs avancent sur les principaux chantiers.</p></div><div className="progress-complete"><span>{taskCompletion}%</span><small>des tâches terminées</small></div></div><div className="progress-divider" /><div className="workstream-list">{[{ label: "Programme & protocole", value: 82, color: "green" }, { label: "Équipes & bénévoles", value: 74, color: "blue" }, { label: "Logistique du site", value: 59, color: "gold" }, { label: "Budget & partenariats", value: 67, color: "violet" }].map((stream) => <div className="workstream" key={stream.label}><div className="workstream-label"><span>{stream.label}</span><strong>{stream.value}%</strong></div><ProgressBar value={stream.value} tone={stream.color} /></div>)}</div><div className="progress-foot"><span><span className="footer-dot" />Données de démonstration</span><span>Dernière mise à jour : aujourd’hui</span></div></Panel>
-      <Panel title="Les prochaines étapes" subtitle="Gardez le rythme sur les échéances proches" action={<button className="text-action" onClick={onOpenTasks}>Toutes les tâches <ArrowUpRight size={14} /></button>} className="next-panel"><div className="compact-task-list">{filteredTasks.slice(0, 4).map((task) => <div className="compact-task" key={task.id}><button className={`task-check ${task.status === "Terminé" ? "checked" : ""}`} onClick={() => onAdvanceTask(task)} aria-label={`Faire avancer la tâche : ${task.title}`}>{task.status === "Terminé" && <Check size={13} />}</button><div className="compact-task-main"><strong>{task.title}</strong><span>{task.team}</span></div><div className="compact-task-meta"><span className={`priority-dot ${task.priority.toLowerCase()}`} /><small>{task.due}</small></div></div>)}</div><div className="panel-bottom-note"><Clock3 size={14} /><span>{activeTaskCount} tâches restent à suivre</span><button onClick={onOpenTasks}>Ouvrir le suivi</button></div></Panel>
+    <div className="metrics-grid">{cards.map((card) => { const Icon = card.icon; return <article className="metric-card" key={card.label}><div className={`metric-icon ${card.tone}`}><Icon size={18} /></div><div className="metric-label">{card.label}</div><div className="metric-value">{card.value}</div><div className="metric-bottom"><span>{card.note}</span><span className="metric-trend subtle"><CircleDollarSign size={12} />{card.trend}</span></div></article>; })}</div>
+    <div className="overview-grid">
+      <Panel title="État de préparation" subtitle="Les éléments à compléter avant la soirée" action={<span className="period-tag"><span />POINT DE SITUATION</span>} className="progress-panel"><div className="setup-summary"><div className="setup-summary-mark"><Sparkles size={20} /></div><div><strong>On prépare le terrain, ensemble.</strong><p>Les données réelles apparaîtront ici au fur et à mesure que le comité les renseigne.</p></div></div><div className="setup-list">{setupItems.map((item) => <div className="setup-row" key={item}><span className="setup-row-icon"><Clock3 size={15} /></span><strong>{item}</strong><span className="setup-status">À renseigner</span></div>)}</div><div className="progress-foot"><span><span className="footer-dot" />Aucune donnée opérationnelle fictive</span><span>Édition du 12 déc. · 2026</span></div></Panel>
+      <Panel title="Prochaines actions" subtitle="Ajoute les premières tâches décidées par le comité" action={<button className="text-action" onClick={onOpenTasks}>Voir le suivi <ArrowUpRight size={14} /></button>} className="next-panel"><div className="compact-task-list">{filteredTasks.length ? filteredTasks.slice(0, 4).map((task) => <div className="compact-task" key={task.id}><button className={`task-check ${task.status === "Terminé" ? "checked" : ""}`} onClick={() => onAdvanceTask(task)} aria-label={`Faire avancer la tâche : ${task.title}`}>{task.status === "Terminé" && <Check size={13} />}</button><div className="compact-task-main"><strong>{task.title}</strong><span>{task.team}</span></div><div className="compact-task-meta"><span className={`priority-dot ${task.priority.toLowerCase()}`} /><small>{task.due}</small></div></div>) : <div className="first-task-empty"><span className="empty-orbit"><ClipboardList size={20} /></span><strong>Le tableau est prêt pour vos décisions.</strong><span>Ajoute une première action avec un responsable et une échéance.</span><button className="button button-outline" onClick={onOpenTasks}>Ouvrir les tâches <ArrowUpRight size={14} /></button></div>}</div>{tasks.length > 0 && <div className="panel-bottom-note"><Clock3 size={14} /><span>{activeTaskCount} actions restent à suivre</span><button onClick={onOpenTasks}>Ouvrir le suivi</button></div>}</Panel>
     </div>
-    <div className="lower-grid"><Panel title="Budget prévisionnel" subtitle="Dépenses engagées et recettes · FCFA" action={<button className="plain-icon-button" aria-label="Plus d’options budget"><Ellipsis size={19} /></button>}><div className="budget-summary"><div><span className="chart-legend"><i className="legend-green" />Dépenses engagées</span><strong>10,04 <small>M</small></strong></div><div><span className="chart-legend"><i className="legend-gold" />Recettes reçues</span><strong>8,40 <small>M</small></strong></div></div><div className="chart-holder budget-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={budgetTrend} margin={{ top: 8, right: 4, left: -22, bottom: 0 }}><defs><linearGradient id="spendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#356c56" stopOpacity={0.18} /><stop offset="95%" stopColor="#356c56" stopOpacity={0} /></linearGradient><linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#d0a45b" stopOpacity={0.17} /><stop offset="95%" stopColor="#d0a45b" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#efeee8" vertical={false} /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#93958f", fontSize: 11 }} dy={8} /><YAxis axisLine={false} tickLine={false} tick={{ fill: "#93958f", fontSize: 10 }} tickFormatter={(value) => `${value}M`} /><Tooltip formatter={(value) => [`${value} M FCFA`, ""]} contentStyle={{ border: "1px solid #e8e7df", borderRadius: 10, fontSize: 12 }} /><Area type="monotone" dataKey="dépenses" stroke="#356c56" strokeWidth={2.2} fill="url(#spendFill)" /><Area type="monotone" dataKey="recettes" stroke="#d0a45b" strokeWidth={2.2} fill="url(#incomeFill)" /></AreaChart></ResponsiveContainer></div><div className="budget-foot"><span>Enveloppe prévue <strong>15,00 M FCFA</strong></span><span className="budget-remain">Reste <strong>4,96 M</strong></span></div></Panel>
-      <Panel title="Temps forts du programme" subtitle="Repères de la journée · déroulé de démonstration" action={<span className="date-chip small-chip"><CalendarDays size={13} />Jour de l’événement</span>}><div className="mini-program">{program.slice(0, 4).map((item, index) => <div className="mini-program-row" key={item.time}><div className="mini-time">{item.time}</div><div className={`timeline-dot ${item.done ? "done" : ""}`}><span /></div><div className="mini-program-copy"><strong>{item.title}</strong><span><MapPin size={11} />{item.place}</span></div>{index === 0 && <span className="program-live">Préparation</span>}</div>)}</div><div className="program-foot"><span><span className="legend-circle green-circle" />Organisation</span><span><span className="legend-circle gold-circle" />Temps forts</span></div></Panel></div>
+    <div className="lower-grid"><Panel title="Ressources & budget" subtitle="Pas de montant réel saisi pour le moment" action={<button className="text-action" onClick={onOpenBudget}>Préparer le budget <ArrowUpRight size={14} /></button>}><div className="module-placeholder"><span className="placeholder-icon"><CircleDollarSign size={20} /></span><div><strong>Construisons une vue claire des dépenses.</strong><p>Budget prévu, contributions reçues, engagements et justificatifs — chaque chiffre pourra être relié à une pièce.</p></div><button className="button button-outline" onClick={onOpenBudget}>Configurer</button></div></Panel><Panel title="Programme de la nuit" subtitle="Horaires et séquences à valider avec l’organisation" action={<button className="text-action" onClick={onOpenProgram}>Ouvrir le programme <ArrowUpRight size={14} /></button>}><div className="module-placeholder program-placeholder"><span className="placeholder-icon warm"><CalendarDays size={20} /></span><div><strong>Le déroulé du 12 décembre reste à renseigner.</strong><p>Ajoutez les temps forts, les lieux et les équipes responsables. Jusqu’à l’aube.</p></div><button className="button button-outline" onClick={onOpenProgram}>Préparer le programme</button></div></Panel></div>
   </>;
 }
-
 function TasksPage({ tasks, filter, setFilter, search, onAdvance, onAdd }: { tasks: Task[]; filter: string; setFilter: (value: string) => void; search: string; onAdvance: (task: Task) => void; onAdd: () => void }) {
   const filters = ["Toutes", "À faire", "En cours", "Bloqué", "Terminé"];
   return <div className="module-stack"><div className="module-kpis"><div><span>Tâches au total</span><strong>{tasks.length}</strong></div><div><span>En cours</span><strong>{tasks.filter((task) => task.status === "En cours").length}</strong></div><div><span>À débloquer</span><strong>{tasks.filter((task) => task.status === "Bloqué").length}</strong></div><button className="button button-primary" onClick={onAdd}><Plus size={16} />Nouvelle tâche</button></div><Panel title="Tableau de suivi" subtitle="Faites avancer une tâche en cliquant sur son indicateur de statut." action={<span className="filter-label"><Filter size={14} />Filtrer</span>}><div className="filter-tabs">{filters.map((item) => <button key={item} className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{item}</button>)}</div>{tasks.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>TÂCHE</th><th>ÉQUIPE</th><th>ÉCHÉANCE</th><th>PRIORITÉ</th><th>STATUT · CLIQUER POUR MODIFIER</th><th /></tr></thead><tbody>{tasks.map((task) => <tr key={task.id}><td><button className={`task-check table-check ${task.status === "Terminé" ? "checked" : ""}`} onClick={() => onAdvance(task)} aria-label={`Faire avancer ${task.title}`}>{task.status === "Terminé" && <Check size={13} />}</button><strong>{task.title}</strong></td><td><span className="table-team">{task.team}</span></td><td>{task.due}</td><td><span className={`priority-label ${task.priority.toLowerCase()}`}><i className={`priority-dot ${task.priority.toLowerCase()}`} />{task.priority}</span></td><td><button className="status-button" onClick={() => onAdvance(task)} title="Cliquer pour faire avancer cette tâche"><StatusPill status={task.status} /></button></td><td><button className="plain-icon-button" aria-label={`Options pour ${task.title}`}><Ellipsis size={18} /></button></td></tr>)}</tbody></table></div> : <EmptySearch label={search || filter} />}<div className="table-caption"><span>Les modifications de ce tableau sont locales à votre navigateur.</span><span>{tasks.length} élément{tasks.length === 1 ? "" : "s"}</span></div></Panel></div>;
@@ -377,10 +399,17 @@ function ProgramPage() {
   return <div className="module-stack"><div className="event-day-card"><div className="event-day-icon"><CalendarDays size={21} /></div><div><span>ÉDITION DE DÉMONSTRATION</span><strong>Date à confirmer</strong><small>Lieu indicatif : Tivaouane · programme exemple à adapter par l’organisation</small></div><span className="status-pill warning"><span className="status-dot" />À valider</span></div><Panel title="Déroulé prévisionnel" subtitle="Horaires et emplacements à confirmer avec les responsables" action={<span className="period-tag"><span />6 SÉQUENCES</span>}><div className="full-timeline">{program.map((item, index) => <article className="timeline-item" key={item.time}><div className="timeline-clock"><strong>{item.time}</strong><span>{index === 0 ? "MATIN" : index < 3 ? "JOURNÉE" : "SOIRÉE"}</span></div><div className="timeline-rail"><span className={item.done ? "done" : ""} />{index < program.length - 1 && <i />}</div><div className="timeline-content"><div className="timeline-title-row"><h3>{item.title}</h3><span className={`program-type ${item.type === "Temps spirituel" ? "spiritual" : item.type === "Programme" ? "featured" : ""}`}>{item.type}</span></div><div className="timeline-meta"><span><MapPin size={13} />{item.place}</span><span><Users size={13} />{item.owner}</span></div></div><button className="plain-icon-button" aria-label={`Options : ${item.title}`}><Ellipsis size={19} /></button></article>)}</div></Panel><div className="note-strip"><Sparkles size={17} /><span>Les horaires et séquences sont des exemples de démonstration. Ajustez-les aux décisions de votre comité d’organisation.</span></div></div>;
 }
 
-function ParticipantsPage({ participants, checkedIn, search, onAdd, onToggle }: { participants: Participant[]; checkedIn: number; search: string; onAdd: () => void; onToggle: (id: number) => void }) {
-  return <div className="module-stack"><div className="module-kpis"><div><span>Personnes inscrites · démo</span><strong>{participants.length.toLocaleString("fr-FR")}</strong></div><div><span>Bénévoles</span><strong>84</strong></div><div><span>Présences confirmées</span><strong>{checkedIn}</strong></div><button className="button button-primary" onClick={onAdd}><Plus size={16} />Ajouter une personne</button></div><Panel title="Registre des participants" subtitle="Jeu de données fictif · utilisez les statuts pour simuler l’accueil." action={<span className="period-tag"><span />EXEMPLE</span>}>{participants.length ? <div className="table-wrap"><table className="data-table participant-table"><thead><tr><th>PERSONNE</th><th>CATÉGORIE</th><th>GROUPE</th><th>INSCRIT·E LE</th><th>ACCUEIL · CLIQUER</th></tr></thead><tbody>{participants.map((person) => <tr key={person.id}><td><div className="participant-name"><span className="participant-avatar">{person.initials}</span><strong>{person.name}</strong></div></td><td><span className="category-tag">{person.category}</span></td><td>{person.group}</td><td>{person.registered}</td><td><button className={`attendance-button ${person.checkedIn ? "arrived" : ""}`} onClick={() => onToggle(person.id)}><span>{person.checkedIn && <Check size={11} />}</span>{person.checkedIn ? "Présence confirmée" : "À accueillir"}</button></td></tr>)}</tbody></table></div> : <EmptySearch label={search} />}<div className="table-caption"><span>Les personnes ajoutées sont enregistrées localement sur cet appareil.</span><span>{participants.length} fiche{participants.length === 1 ? "" : "s"}</span></div></Panel></div>;
+function ParticipantsPage({ event, count, loading, busy, error, onAdjust }: { event: GamouEvent; count: number; loading: boolean; busy: boolean; error: string; onAdjust: (delta: -1 | 1) => void }) {
+  return <div className="module-stack guest-counter-page">
+    <div className="event-day-card"><div className="event-day-icon"><CalendarDays size={21} /></div><div><span>{event.name}</span><strong>{new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(new Date(`${event.event_date}T12:00:00`))} · jusqu’à l’aube</strong><small>{event.location} · compteur agrégé, sans registre nominatif</small></div><span className="status-pill positive"><span className="status-dot" />Partagé</span></div>
+    <Panel title="Comptage des arrivées" subtitle="Un compteur agrégé, sans noms ni inscriptions individuelles." action={<span className="period-tag"><span />MODE COMPTEUR</span>} className="guest-counter-panel">
+      <div className="guest-counter"><button className="counter-button" disabled={busy || loading || count === 0} onClick={() => onAdjust(-1)} aria-label="Retirer une arrivée">−</button><div className="counter-value"><span>ARRIVÉES COMPTÉES</span><strong>{loading ? "…" : count.toLocaleString("fr-FR")}</strong><small>compteur total · toutes entrées confondues</small></div><button className="counter-button add" disabled={busy || loading} onClick={() => onAdjust(1)} aria-label="Compter une arrivée"><Plus size={23} /></button></div>
+      {error && <div className="counter-footnote" role="alert"><span className="local-dot" /><span>{error}</span></div>}
+      <div className="counter-footnote"><span className="local-dot" /><span>{loading ? "Chargement du compteur partagé…" : "Compteur partagé avec les membres autorisés. Mise à jour automatique toutes les 8 secondes."}</span></div>
+    </Panel>
+    <div className="note-strip"><Sparkles size={17} /><span>Les nombres réels sont à renseigner le jour J. Pas de fausses inscriptions ni de données nominatives dans ce mode.</span></div>
+  </div>;
 }
-
 function LogisticsPage() {
   return <div className="module-stack"><div className="module-kpis"><div><span>Postes logistiques</span><strong>06</strong></div><div><span>Avancement moyen</span><strong>64%</strong></div><div><span>À confirmer</span><strong>02</strong></div><div className="module-kpi-note"><span className="footer-dot" />Responsables à renseigner</div></div><div className="logistics-grid">{logistics.map((item) => { const Icon = item.icon; return <article className="logistics-card" key={item.name}><div className="logistics-card-top"><div className="logistics-icon"><Icon size={18} /></div><StatusPill status={item.status} /></div><h2>{item.name}</h2><p>{item.detail}</p><div className="logistics-owner"><span>ÉQUIPE RÉFÉRENTE</span><strong>{item.team}</strong></div><div className="logistics-progress-head"><span>Préparation</span><strong>{item.ready}%</strong></div><ProgressBar value={item.ready} tone={item.ready >= 80 ? "green" : item.ready < 50 ? "gold" : "blue"} /></article>; })}</div><Panel title="Points à confirmer" subtitle="Éléments logistiques qui méritent un suivi rapproché"><div className="confirm-list"><div><span className="confirm-bullet amber" /><div><strong>Finaliser les besoins en eau et sanitaires</strong><small>Équipe Accueil & services · à préciser avec le site</small></div><span className="date-chip small-chip">09 déc.</span></div><div><span className="confirm-bullet red" /><div><strong>Valider l’organisation des repas bénévoles</strong><small>Équipe Restauration · estimer les effectifs définitifs</small></div><span className="date-chip small-chip">15 déc.</span></div></div></Panel></div>;
 }
