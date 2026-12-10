@@ -97,7 +97,7 @@ function EventSetup({ session, onCreated }: { session: Session; onCreated: () =>
     }
   }
 
-  return <AuthCard eyebrow="INITIALISATION DE L’ÉVÉNEMENT" title="Créer l’espace partagé" description={`Connecté en tant que ${session.user.email ?? "membre"}. Cet espace sera rattaché à ton compte comme propriétaire.`}>
+  return <AuthCard eyebrow="INITIALISATION DE L’ÉVÉNEMENT" title="Créer l’espace partagé" description={`Connecté en tant que ${session.user.email ?? "membre"}. Si le comité t’a déjà invité, vérifie ton accès avant de créer un nouvel événement.`}>
     <form className="supabase-auth-form" onSubmit={submit}>
       <label><span>Nom de l’événement</span><input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label><span>Date</span><input type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></label>
@@ -106,6 +106,7 @@ function EventSetup({ session, onCreated }: { session: Session; onCreated: () =>
       {error && <p className="supabase-auth-message error" role="alert">{error}</p>}
       <button className="supabase-auth-submit" disabled={busy}>{busy ? "Création…" : "Créer l’espace Gamou"}</button>
     </form>
+    <button className="supabase-auth-switch" disabled={busy} onClick={async () => { setBusy(true); setError(""); await onCreated(); setBusy(false); }}>J’ai déjà été invité : vérifier mon accès</button>
     <button className="supabase-auth-switch" onClick={() => void supabase?.auth.signOut()}>Se déconnecter</button>
   </AuthCard>;
 }
@@ -118,10 +119,18 @@ export default function SupabaseGate() {
   const [loadError, setLoadError] = useState("");
 
   const loadEvent = useCallback(async (userId: string) => {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
     setEventLoading(true);
     setLoadError("");
-    const { data, error } = await supabase
+    const { error: claimError } = await client.rpc("claim_event_invitations");
+    if (claimError) {
+      setLoadError(claimError.message);
+      setEvent(null);
+      setEventLoading(false);
+      return;
+    }
+    const { data, error } = await client
       .from("event_members")
       .select("event_id, role, events(id, name, event_date, location, guest_limit)")
       .eq("user_id", userId)

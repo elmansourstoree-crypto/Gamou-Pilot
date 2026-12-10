@@ -24,6 +24,7 @@ import {
   Sparkles,
   Truck,
   Users,
+  UserPlus,
   WalletCards,
   X,
 } from "lucide-react";
@@ -40,10 +41,11 @@ import {
   YAxis,
 } from "recharts";
 import { supabase, type GamouEvent } from "@/lib/supabase";
+import MembersPage from "./MembersPage";
 import "./gamou-dashboard.css";
 import "./gamou-redesign.css";
 
-type Section = "overview" | "program" | "teams" | "tasks" | "participants" | "logistics" | "budget";
+type Section = "overview" | "program" | "teams" | "tasks" | "participants" | "logistics" | "budget" | "members";
 type TaskStatus = "Terminé" | "En cours" | "À faire" | "Bloqué";
 type Task = { id: number; title: string; team: string; due: string; priority: "Haute" | "Moyenne" | "Basse"; status: TaskStatus };
 type NavItem = { id: Section; label: string; icon: typeof LayoutDashboard };
@@ -61,6 +63,9 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   ] },
   { label: "FINANCES", items: [
     { id: "budget", label: "Budget", icon: WalletCards },
+  ] },
+  { label: "ADMINISTRATION", items: [
+    { id: "members", label: "Membres", icon: UserPlus },
   ] },
 ];
 
@@ -227,6 +232,10 @@ export default function Home({ event, userEmail, onSignOut }: { event: GamouEven
   const taskCompletion = Math.round((completedTasks / Math.max(tasks.length, 1)) * 100);
   const checkedIn = guestCount;
   const activeTaskCount = tasks.filter((task) => task.status !== "Terminé").length;
+  const visibleNavGroups = navGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => item.id !== "members" || ["owner", "coordinator"].includes(event.role)),
+  })).filter((group) => group.items.length > 0);
 
   function changeSection(section: Section) {
     setActive(section);
@@ -284,6 +293,7 @@ export default function Home({ event, userEmail, onSignOut }: { event: GamouEven
     if (active === "program") return <ProgramPage />;
     if (active === "participants") return <ParticipantsPage event={event} count={guestCount} loading={guestCountLoading} busy={counterBusy} error={counterError} onAdjust={adjustGuestCount} />;
     if (active === "logistics") return <LogisticsPage />;
+    if (active === "members") return <MembersPage eventId={event.id} canInviteCoordinator={event.role === "owner"} />;
     return <BudgetPage />;
   }
 
@@ -314,12 +324,12 @@ export default function Home({ event, userEmail, onSignOut }: { event: GamouEven
         <div className="sidebar-top"><BrandMark /><button className="mobile-close icon-button" onClick={() => setMobileOpen(false)} aria-label="Fermer le menu"><X size={18} /></button></div>
         <div className="event-switch"><div className="event-avatar">K</div><div className="event-copy"><span>ÉDITION ACTIVE</span><strong>{event.name}</strong><small>{event.location}</small></div><ChevronDown size={15} /></div>
         <nav id="primary-navigation" className="side-nav" aria-label="Navigation principale">
-          {navGroups.map((group) => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map((item) => {
+          {visibleNavGroups.map((group) => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map((item) => {
             const Icon = item.icon;
             return <button key={item.id} className={`nav-link ${active === item.id ? "active" : ""}`} aria-current={active === item.id ? "page" : undefined} onClick={() => changeSection(item.id)}><Icon size={18} strokeWidth={1.8} /><span>{item.label}</span>{item.id === "tasks" && <span className="nav-count">{activeTaskCount}</span>}</button>;
           })}</div>)}
         </nav>
-        <div className="sidebar-bottom"><div className="local-note"><span className="local-dot" /><div><strong>Compteur connecté</strong><small>Autres modules encore en démonstration</small></div></div><div className="sidebar-user"><div className="user-avatar">AM</div><div><strong>{userEmail || "Membre connecté"}</strong><small>{event.role === "owner" ? "Propriétaire de l’événement" : event.role}</small></div><Ellipsis size={19} /></div></div>
+        <div className="sidebar-bottom"><div className="local-note"><span className="local-dot" /><div><strong>Compteur connecté</strong><small>Autres modules encore en démonstration</small></div></div><div className="sidebar-user"><div className="user-avatar">{userEmail.slice(0, 1).toUpperCase() || "G"}</div><div><strong>{userEmail || "Membre connecté"}</strong><small>{event.role === "owner" ? "Propriétaire de l’événement" : event.role}</small></div><Ellipsis size={19} /></div></div>
       </aside>
       {mobileOpen && <button className="mobile-scrim" aria-label="Fermer la navigation" onClick={() => setMobileOpen(false)} />}
 
@@ -348,7 +358,7 @@ export default function Home({ event, userEmail, onSignOut }: { event: GamouEven
             </div>
           </section>}
           {renderContent()}
-          <footer className="page-footer"><span>Gamou Pilot <i>·</i> un espace pour mieux s’organiser, ensemble.</span><span><span className="footer-dot" />Données locales de démonstration</span></footer>
+          <footer className="page-footer"><span>Gamou Pilot <i>·</i> un espace pour mieux s’organiser, ensemble.</span><span><span className="footer-dot" />Compteur partagé · autres modules en démonstration</span></footer>
         </div>
       </main>
       {modal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal(); }}><section className="form-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1}><div className="modal-top"><div><span className="eyebrow"><span className="eyebrow-line" />MODE DÉMONSTRATION</span><h2 id="modal-title">Ajouter une tâche</h2></div><button className="icon-button" onClick={closeModal} aria-label="Fermer"><X size={18} /></button></div><form onSubmit={createTask}><label className="form-field"><span>Intitulé de la tâche</span><input autoFocus required maxLength={90} value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Ex. Confirmer la réservation des tentes" /></label><div className="form-grid"><label className="form-field"><span>Équipe responsable</span><select value={taskTeam} onChange={(event) => setTaskTeam(event.target.value)}>{teams.map((team) => <option key={team.name}>{team.name}</option>)}</select></label><label className="form-field"><span>Échéance</span><input type="date" value={taskDue} onChange={(event) => setTaskDue(event.target.value)} /></label></div><label className="form-field"><span>Priorité</span><select value={taskPriority} onChange={(event) => setTaskPriority(event.target.value as Task["priority"])}><option>Haute</option><option>Moyenne</option><option>Basse</option></select></label><p className="modal-note">Les tâches seront reliées à la base dans une prochaine étape. Ne saisis pas encore de données opérationnelles ici.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={closeModal}>Annuler</button><button type="submit" className="button button-primary"><Plus size={16} />Créer la tâche</button></div></form></section></div>}
@@ -365,6 +375,7 @@ function pageDescription(section: Section) {
     participants: "Un compteur d’arrivées partagé, sans registre nominatif.",
     logistics: "Matériel, espaces et services : gardez les besoins du site en vue.",
     budget: "Suivez l’enveloppe prévisionnelle, les dépenses et les contributions.",
+    members: "Invitez les membres et attribuez-leur un niveau d’accès à l’événement.",
   };
   return descriptions[section];
 }

@@ -2,7 +2,7 @@
 
 ## État de cette version
 
-Cette étape ajoute Supabase Auth (création/connexion par e-mail), la création initiale de l'événement et le compteur d'arrivées partagé. Les tâches, équipes, programme, logistique et budget de l'interface restent des exemples ou des données locales : ne pas les utiliser comme registre opérationnel.
+Cette version inclut Supabase Auth (création/connexion par e-mail), la création initiale de l'événement, le compteur d'arrivées partagé et une première gestion des invitations par adresse e-mail. L'application prépare l'invitation mais n'envoie pas elle-même d'e-mail : le propriétaire doit transmettre l'adresse invitée au membre. Les tâches, équipes, programme, logistique et budget de l'interface restent des exemples ou des données locales : ne pas les utiliser comme registre opérationnel.
 
 ## Variables d'environnement
 
@@ -28,7 +28,7 @@ Le fournisseur e-mail doit rester activé. Si la confirmation e-mail est activé
 
 Le schéma initial a été appliqué dans le projet existant `gamou-pilot-db`. Comme il a été exécuté manuellement dans SQL Editor, l'historique automatique des migrations peut toujours afficher "No migrations". Vérifier les tables dans Table Editor.
 
-Après l'application initiale, appliquer une fois le durcissement `supabase/migrations/202612100001_lock_down_membership_writes.sql`. Ne pas relancer la migration initiale déjà exécutée.
+Après l'application initiale, appliquer une fois le durcissement `supabase/migrations/202612100001_lock_down_membership_writes.sql` (déjà confirmé exécuté), puis appliquer `supabase/migrations/202612100002_event_member_invitations.sql` une fois avant de déployer la version avec la page Membres. Ne pas relancer les migrations déjà exécutées.
 
 ## Installation et compilation
 
