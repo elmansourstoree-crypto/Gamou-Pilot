@@ -195,5 +195,5 @@ export default function SupabaseGate() {
   if (!session) return <AuthForm />;
   if (loadError) return <AuthCard eyebrow="ACCÈS À LA BASE" title="Impossible de charger l’événement" description={loadError}><button className="supabase-auth-submit" onClick={() => void loadEvent()}>Réessayer</button><button className="supabase-auth-switch" onClick={() => void supabase!.auth.signOut()}>Se déconnecter</button></AuthCard>;
   if (!event) return <EventSetup session={session} onCreated={() => loadEvent()} />;
-  return <Home event={event} userEmail={session.user.email ?? ""} onSignOut={() => supabase!.auth.signOut()} />;
+  return <Home event={event} userEmail={session.user.email ?? ""} userId={session.user.id} onSignOut={() => supabase!.auth.signOut()} />;
 }

@@ -523,3 +523,5 @@
   .setup-status { font-size: 7px; }
   .hero-date { padding-right: 9px; }
 }
+.task-details-cell{display:block;margin:4px 0 0 31px;max-width:380px;color:#7f857b;font-size:10px;line-height:1.45}.task-permission-hint{color:#8a9087;font-size:9px}
+.form-field textarea{width:100%;min-height:74px;padding:10px;color:#39473e;outline:0;background:#fbfbf9;border:1px solid #e7e9e2;border-radius:8px;font:inherit;font-size:12px;resize:vertical}.form-field textarea:focus{border-color:#97b39c;box-shadow:0 0 0 3px #356c5610}.modal-error{margin:0;padding:10px;border-radius:8px;background:#fff0ec;color:#a3452d;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
