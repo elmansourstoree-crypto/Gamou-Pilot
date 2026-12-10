@@ -28,7 +28,7 @@ Le fournisseur e-mail doit rester activé. Si la confirmation e-mail est activé
 
 Le schéma initial a été appliqué dans le projet existant `gamou-pilot-db`. Comme il a été exécuté manuellement dans SQL Editor, l'historique automatique des migrations peut toujours afficher "No migrations". Vérifier les tables dans Table Editor.
 
-Après l'application initiale, appliquer une fois le durcissement `supabase/migrations/202612100001_lock_down_membership_writes.sql` (déjà confirmé exécuté), puis appliquer `supabase/migrations/202612100002_event_member_invitations.sql` une fois avant de déployer la version avec la page Membres. Ne pas relancer les migrations déjà exécutées.
+Après l'application initiale, appliquer une fois le durcissement `supabase/migrations/202612100001_lock_down_membership_writes.sql` (déjà confirmé exécuté), puis appliquer `supabase/migrations/202612100002_event_member_invitations.sql` une fois avant de déployer la version avec la page Membres. Enfin, appliquer `supabase/migrations/202612100003_list_my_events_rpc.sql` une fois avant de déployer le correctif de chargement : cette RPC liste uniquement les événements de l'utilisateur connecté. Ne pas relancer les migrations déjà exécutées.
 
 ## Installation et compilation
 

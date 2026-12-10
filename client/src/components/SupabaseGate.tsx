@@ -6,8 +6,11 @@ import "./supabase-auth.css";
 
 type MembershipRow = {
   event_id: string;
+  event_name: string;
+  event_date: string;
+  event_location: string;
+  guest_limit: number;
   role: string;
-  events: Omit<GamouEvent, "role"> | Omit<GamouEvent, "role">[] | null;
 };
 
 function AuthCard({ children, eyebrow, title, description }: { children: ReactNode; eyebrow: string; title: string; description: string }) {
@@ -118,7 +121,7 @@ export default function SupabaseGate() {
   const [eventLoading, setEventLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
 
-  const loadEvent = useCallback(async (userId: string) => {
+  const loadEvent = useCallback(async () => {
     const client = supabase;
     if (!client) return;
     setEventLoading(true);
@@ -130,18 +133,20 @@ export default function SupabaseGate() {
       setEventLoading(false);
       return;
     }
-    const { data, error } = await client
-      .from("event_members")
-      .select("event_id, role, events(id, name, event_date, location, guest_limit)")
-      .eq("user_id", userId)
-      .order("joined_at", { ascending: true });
+    const { data, error } = await client.rpc("list_my_gamou_events");
     if (error) {
       setLoadError(error.message);
       setEvent(null);
     } else {
       const row = (data as unknown as MembershipRow[] | null)?.[0];
-      const related = Array.isArray(row?.events) ? row.events[0] : row?.events;
-      setEvent(related && row ? { ...related, role: row.role } : null);
+      setEvent(row ? {
+        id: row.event_id,
+        name: row.event_name,
+        event_date: row.event_date,
+        location: row.event_location,
+        guest_limit: row.guest_limit,
+        role: row.role,
+      } : null);
     }
     setEventLoading(false);
   }, []);
@@ -171,7 +176,7 @@ export default function SupabaseGate() {
   }, []);
 
   useEffect(() => {
-    if (session?.user.id) void loadEvent(session.user.id);
+    if (session?.user.id) void loadEvent();
     else {
       setEvent(null);
       setEventLoading(false);
@@ -181,7 +186,7 @@ export default function SupabaseGate() {
   if (!supabaseConfigReady || !supabase) return <MissingConfig />;
   if (sessionLoading || (session && eventLoading)) return <main className="supabase-auth-page"><div className="supabase-auth-loading">Chargement de l’espace sécurisé…</div></main>;
   if (!session) return <AuthForm />;
-  if (loadError) return <AuthCard eyebrow="ACCÈS À LA BASE" title="Impossible de charger l’événement" description={loadError}><button className="supabase-auth-submit" onClick={() => void loadEvent(session.user.id)}>Réessayer</button><button className="supabase-auth-switch" onClick={() => void supabase!.auth.signOut()}>Se déconnecter</button></AuthCard>;
-  if (!event) return <EventSetup session={session} onCreated={() => loadEvent(session.user.id)} />;
+  if (loadError) return <AuthCard eyebrow="ACCÈS À LA BASE" title="Impossible de charger l’événement" description={loadError}><button className="supabase-auth-submit" onClick={() => void loadEvent()}>Réessayer</button><button className="supabase-auth-switch" onClick={() => void supabase!.auth.signOut()}>Se déconnecter</button></AuthCard>;
+  if (!event) return <EventSetup session={session} onCreated={() => loadEvent()} />;
   return <Home event={event} userEmail={session.user.email ?? ""} onSignOut={() => supabase!.auth.signOut()} />;
 }
