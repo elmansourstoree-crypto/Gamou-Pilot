@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import Home from "@/pages/Home";
 import { supabase, supabaseConfigReady, type GamouEvent } from "@/lib/supabase";
@@ -120,6 +120,7 @@ export default function SupabaseGate() {
   const [event, setEvent] = useState<GamouEvent | null>(null);
   const [eventLoading, setEventLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const sessionRef = useRef<Session | null>(null);
 
   const loadEvent = useCallback(async () => {
     const client = supabase;
@@ -160,13 +161,19 @@ export default function SupabaseGate() {
     supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return;
       if (error) setLoadError(error.message);
+      sessionRef.current = data.session;
       setSession(data.session);
       setSessionLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const previousUserId = sessionRef.current?.user.id ?? null;
+      const nextUserId = nextSession?.user.id ?? null;
+      sessionRef.current = nextSession;
+      if (previousUserId !== nextUserId) {
+        setEvent(null);
+        setLoadError("");
+      }
       setSession(nextSession);
-      setEvent(null);
-      setLoadError("");
       setSessionLoading(false);
     });
     return () => {
