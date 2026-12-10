@@ -41,6 +41,7 @@ import {
 import { supabase, type GamouEvent } from "@/lib/supabase";
 import MembersPage from "./MembersPage";
 import TeamsPage from "./TeamsPage";
+import SiteVisualizer from "./SiteVisualizer";
 import { ProgramPage as SharedProgramPage, LogisticsPage as SharedLogisticsPage, BudgetPage as SharedBudgetPage } from "./OperationalPages";
 import "./gamou-dashboard.css";
 import "./gamou-redesign.css";
@@ -312,7 +313,7 @@ export default function Home({ event, userEmail, userId, onSignOut }: { event: G
 
   function exportSummary() {
     const rows = [["Type", "Élément", "Équipe", "Échéance", "Priorité / statut"],
-      ...tasks.map((task) => ["Tâche (locale)", task.title, task.team, task.due, `${task.priority} · ${task.status}`])];
+      ...tasks.map((task) => ["Tâche partagée", task.title, task.team, task.due, `${task.priority} · ${task.status}`])];
     const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(";")).join("\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
@@ -382,21 +383,20 @@ export default function Home({ event, userEmail, userId, onSignOut }: { event: G
           {operationalError && <div className="note-strip" role="alert"><Sparkles size={17} /><span><strong>Erreur de synchronisation :</strong> {operationalError}</span></div>}
           {taskError && <div className="note-strip" role="alert"><Sparkles size={17} /><span><strong>Modification non enregistrée :</strong> {taskError}</span></div>}
           {operationalLoading && <div className="note-strip" role="status"><Sparkles size={17} /><span>Chargement des tâches et équipes depuis l’espace partagé…</span></div>}
-          {active === "overview" && <section className="event-hero" aria-label="Présentation de l’événement">
-            <div className="event-hero-copy">
-              <span className="hero-kicker"><i /> GAMOU · {event.location.toLocaleUpperCase("fr-FR")}</span>
-              <h2>Une nuit de foi.<br /><em>Une organisation</em> qui rassemble.</h2>
-              <p>Le comité et les équipes terrain, réunis autour de l’essentiel.</p>
-              <div className="hero-event-meta"><span className="hero-countdown">{countdownLabel}</span><span className="hero-date"><strong>{new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(eventDay)}</strong><small>Jusqu’à l’aube</small></span><span className="hero-capacity"><Users size={15} /><span>Moins de 1 000 invités<br /><small>estimation du comité</small></span></span></div>
-            </div>
-            <div className="hero-visual" aria-label="Illustration abstraite du site de l’événement">
-              <div className="hero-glow" /><div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" />
-              <div className="hero-platform"><div className="platform-grid" /><div className="hero-pavilion"><i /><b /><span /></div><div className="hero-path" /><span className="hero-node node-a"><i />ACCUEIL</span><span className="hero-node node-b"><i />ESPLANADE</span><span className="hero-node node-c"><i />ÉQUIPES</span></div>
-              <div className="hero-visual-caption"><span>PLAN DU SITE</span><strong>À renseigner par le comité</strong></div>
-            </div>
-          </section>}
+          {active === "overview" && <SiteVisualizer
+            event={event}
+            guestCount={guestCount}
+            guestCountLoading={guestCountLoading}
+            taskCount={tasks.length}
+            teamCount={teams.length}
+            dataLoading={operationalLoading}
+            onOpenTasks={() => changeSection("tasks")}
+            onOpenTeams={() => changeSection("teams")}
+            onOpenLogistics={() => changeSection("logistics")}
+            onOpenParticipants={() => changeSection("participants")}
+          />}
           {renderContent()}
-          <footer className="page-footer"><span>Gamou Pilot <i>·</i> un espace pour mieux s’organiser, ensemble.</span><span><span className="footer-dot" />Tâches et équipes partagées · les autres modules restent à raccorder</span></footer>
+          <footer className="page-footer"><span>Gamou Pilot <i>·</i> un espace pour mieux s’organiser, ensemble.</span><span><span className="footer-dot" />Tâches · équipes · programme · logistique · budget partagés</span></footer>
         </div>
       </main>
       {modal && <div className="modal-backdrop" onMouseDown={(mouseEvent) => { if (mouseEvent.target === mouseEvent.currentTarget) closeModal(); }}><section className="form-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1}><div className="modal-top"><div><span className="eyebrow"><span className="eyebrow-line" />TÂCHES PARTAGÉES</span><h2 id="modal-title">Ajouter une tâche</h2></div><button className="icon-button" onClick={closeModal} aria-label="Fermer"><X size={18} /></button></div><form onSubmit={createTask}><label className="form-field"><span>Intitulé de la tâche</span><input autoFocus required maxLength={90} value={taskTitle} onChange={(inputEvent) => setTaskTitle(inputEvent.target.value)} placeholder="Ex. Confirmer la réservation des tentes" /></label><label className="form-field"><span>Détails</span><textarea maxLength={1000} value={taskDetails} onChange={(inputEvent) => setTaskDetails(inputEvent.target.value)} placeholder="Informations utiles pour l’équipe" /></label><div className="form-grid"><label className="form-field"><span>Équipe responsable</span><select required={!canManageAllTasks} value={taskTeamId} onChange={(inputEvent) => setTaskTeamId(inputEvent.target.value)}><option value="">{canManageAllTasks ? "Sans équipe" : "Choisir une équipe"}</option>{eligibleTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label><label className="form-field"><span>Échéance</span><input type="date" value={taskDue} onChange={(inputEvent) => setTaskDue(inputEvent.target.value)} /></label></div><label className="form-field"><span>Priorité</span><select value={taskPriority} onChange={(inputEvent) => setTaskPriority(inputEvent.target.value as TaskPriority)}><option>Urgente</option><option>Haute</option><option>Moyenne</option><option>Basse</option></select></label>{taskError && <p className="modal-error" role="alert">{taskError}</p>}{!canManageAllTasks && !eligibleTeams.length && <p className="modal-note">Tu ne fais partie d’aucune équipe. Demande à la coordination de t’affecter avant de créer des tâches.</p>}<p className="modal-note">La tâche sera enregistrée dans l’espace Supabase partagé de l’événement.</p><div className="modal-actions"><button type="button" className="button button-outline" onClick={closeModal}>Annuler</button><button type="submit" className="button button-primary" disabled={taskBusy || (!canManageAllTasks && !eligibleTeams.length)}><Plus size={16} />{taskBusy ? "Enregistrement…" : "Créer la tâche"}</button></div></form></section></div>}
